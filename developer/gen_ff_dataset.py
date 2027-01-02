@@ -71,15 +71,36 @@ def _derived_ions(total: np.ndarray, lipids: np.ndarray, water: np.ndarray) -> n
     return ions
 
 
+def _sample_table(system: System) -> pd.DataFrame:
+    """Build the molecule composition table required by production datasets."""
+    rows = []
+    for name, fraction in system.membrane_composition(basis="molar").items():
+        molecule = system.lipids[name]
+        properties = molecule.metadata["bioschema_properties"]
+        rows.append(
+            {
+                "name": name,
+                "INCHiKey": properties["inChIKey"],
+                "fraction": fraction,
+            }
+        )
+    return pd.DataFrame(rows, columns=("name", "INCHiKey", "fraction"))
+
+
 def _attrs(system: System, thickness: float) -> dict[str, Any]:
     """Return portable metadata shared by all tables of one simulation."""
     metadata = _jsonable(dict(system.metadata))
+    smiles = {
+        name: molecule.metadata["bioschema_properties"]["smiles"]
+        for name, molecule in system.lipids.items()
+    }
     return {
         "simulation_id": int(system["ID"]),
         "simulation_path": system["path"],
         "thickness_nm": float(thickness),
         "composition_json": json.dumps(_jsonable(system["COMPOSITION"]), sort_keys=True),
         "metadata_json": json.dumps(metadata, sort_keys=True),
+        "smiles_json": json.dumps(smiles, sort_keys=True),
     }
 
 
@@ -97,6 +118,7 @@ def store_simulation(store: pd.HDFStore, system: System, logger: logging.Logger)
             _derived_ions(densities["total"], densities["lipids"], densities["water"]),
             ("z_nm", "value", "error"),
         ),
+        "sample_table": _sample_table(system),
     }
     group = f"/simulations/simulation_{system['ID']}"
     attrs = _attrs(system, thickness)
