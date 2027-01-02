@@ -88,6 +88,14 @@ def _derived_ions(total: np.ndarray, lipids: np.ndarray, water: np.ndarray) -> n
     return ions
 
 
+def _zero_ions(total: np.ndarray) -> np.ndarray:
+    """Build an explicit zero ion profile for an ion-free simulation."""
+    array = _density_array(total)
+    ions = np.zeros_like(array)
+    ions[:, 0] = array[:, 0]
+    return ions
+
+
 def _sample_table(system: System) -> pd.DataFrame:
     """Build the molecule composition table required by production datasets."""
     rows = []
@@ -126,15 +134,16 @@ def store_simulation(store: pd.HDFStore, system: System, logger: logging.Logger)
     ff = get_FF(system)
     densities = {domain: get_density(system, domain) for domain in DENSITY_DOMAINS}
     thickness = get_thickness(system)
+    solution = system.solution_composition(basis="molar")
+    ions = _derived_ions(
+        densities["total"], densities["lipids"], densities["water"]
+    ) if solution else _zero_ions(densities["total"])
     frames = {
         "form_factor": _form_factor_frame(ff),
         "density_total": _density_frame(densities["total"]),
         "density_lipids": _density_frame(densities["lipids"]),
         "density_water": _density_frame(densities["water"]),
-        "density_ions": _frame(
-            _derived_ions(densities["total"], densities["lipids"], densities["water"]),
-            ("z_nm", "value", "error"),
-        ),
+        "density_ions": _frame(ions, ("z_nm", "value", "error")),
         "sample_table": _sample_table(system),
     }
     group = f"/simulations/simulation_{system['ID']}"
