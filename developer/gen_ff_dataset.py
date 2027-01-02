@@ -48,6 +48,23 @@ def _frame(data: np.ndarray, columns: tuple[str, ...]) -> pd.DataFrame:
     return pd.DataFrame(array, columns=columns)
 
 
+def _density_array(data: np.ndarray) -> np.ndarray:
+    """Normalize a stored density to ``(z, value, error)`` columns."""
+    array = np.asarray(data, dtype=float)
+    if array.ndim != 2 or array.shape[1] not in (2, 3):
+        raise ValueError(
+            f"Expected a density with two or three columns, got shape {array.shape}"
+        )
+    if array.shape[1] == 2:
+        array = np.column_stack((array, np.full(array.shape[0], np.nan)))
+    return array
+
+
+def _density_frame(data: np.ndarray) -> pd.DataFrame:
+    """Convert a stored density, adding missing errors as NaN."""
+    return _frame(_density_array(data), ("z_nm", "value", "error"))
+
+
 def _form_factor_frame(data: np.ndarray) -> pd.DataFrame:
     """Convert a stored form factor, adding missing errors as NaN."""
     array = np.asarray(data, dtype=float)
@@ -60,7 +77,7 @@ def _form_factor_frame(data: np.ndarray) -> pd.DataFrame:
 
 def _derived_ions(total: np.ndarray, lipids: np.ndarray, water: np.ndarray) -> np.ndarray:
     """Derive the ion profile from the three stored density profiles."""
-    arrays = [np.asarray(item, dtype=float) for item in (total, lipids, water)]
+    arrays = [_density_array(item) for item in (total, lipids, water)]
     if any(item.shape != arrays[0].shape for item in arrays[1:]):
         raise ValueError("Stored density profiles have different shapes")
     if not all(np.allclose(item[:, 0], arrays[0][:, 0]) for item in arrays[1:]):
@@ -111,9 +128,9 @@ def store_simulation(store: pd.HDFStore, system: System, logger: logging.Logger)
     thickness = get_thickness(system)
     frames = {
         "form_factor": _form_factor_frame(ff),
-        "density_total": _frame(densities["total"], ("z_nm", "value", "error")),
-        "density_lipids": _frame(densities["lipids"], ("z_nm", "value", "error")),
-        "density_water": _frame(densities["water"], ("z_nm", "value", "error")),
+        "density_total": _density_frame(densities["total"]),
+        "density_lipids": _density_frame(densities["lipids"]),
+        "density_water": _density_frame(densities["water"]),
         "density_ions": _frame(
             _derived_ions(densities["total"], densities["lipids"], densities["water"]),
             ("z_nm", "value", "error"),
